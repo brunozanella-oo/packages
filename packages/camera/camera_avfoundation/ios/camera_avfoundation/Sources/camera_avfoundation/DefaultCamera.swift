@@ -252,16 +252,33 @@ final class DefaultCamera: NSObject, Camera {
 
       NotificationCenter.default.addObserver(
         self,
+        selector: #selector(captureSessionInterruptionEnded),
+        name: AVCaptureSession.interruptionEndedNotification,
+        object: session)
+      
+      NotificationCenter.default.addObserver(
+        self,
         selector: #selector(captureSessionRuntimeError),
         name: AVCaptureSession.runtimeErrorNotification,
         object: session)
     }
   }
 
-  @objc private func captureSessionWasInterrupted(notification: NSNotification) {
+   @objc private func captureSessionWasInterrupted(notification: NSNotification) {
     isRecordingDisconnected = true
+
+    let sessionType = notification.object as? AVCaptureSession
+    let reason = notification.userInfo?[AVCaptureSessionInterruptionReasonKey]
+
+    NSLog("[SavesYourLife] Interruption started: session=\(String(describing: sessionType)), reason=\(String(describing: reason))")
   }
 
+  @objc private func captureSessionInterruptionEnded(notification: NSNotification) {
+    let sessionType = notification.object as? AVCaptureSession
+
+    NSLog("[SavesYourLife] Interruption ended: session=\(String(describing: sessionType))")
+  }
+  
   @objc private func captureSessionRuntimeError(notification: NSNotification) {
     reportErrorMessage(
       "\(String(describing: notification.userInfo?[AVCaptureSessionErrorKey] as? Error))")
