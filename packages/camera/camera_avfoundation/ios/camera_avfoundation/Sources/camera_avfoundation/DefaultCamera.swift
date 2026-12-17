@@ -158,8 +158,9 @@ final class DefaultCamera: NSObject, Camera {
       inputPorts: captureVideoInput.ports,
       output: captureVideoOutput.avOutput)
 
-    if captureDevice.position == .front {
-      connection.isVideoMirrored = true
+    if connection.isVideoMirroringSupported {
+      connection.automaticallyAdjustsVideoMirroring = false
+      connection.isVideoMirrored = false
     }
 
     return (captureVideoInput, captureVideoOutput, connection)
