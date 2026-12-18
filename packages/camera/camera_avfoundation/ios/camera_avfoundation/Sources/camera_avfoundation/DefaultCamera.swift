@@ -1010,52 +1010,19 @@ final class DefaultCamera: NSObject, Camera {
     _ mode: FCPPlatformFlashMode,
     withCompletion completion: @escaping (FlutterError?) -> Void
   ) {
-    // SavesYourLife: Independent rear torch control.
+       // SavesYourLife: Safe independent rear torch control.
     if !captureDevice.hasTorch && (mode == .torch || mode == .off) {
-      guard let torchDevice = AVCaptureDevice.default(
-        .builtInWideAngleCamera,
-        for: .video,
-        position: .back
-      ), torchDevice.hasTorch else {
+      if let errorMessage = SYLTorchHelper.setRearTorchEnabled(mode == .torch) {
         completion(
           FlutterError(
             code: "setFlashModeFailed",
-            message: "Rear torch device not found",
+            message: errorMessage,
             details: nil))
         return
       }
 
-      let desiredMode: AVCaptureDevice.TorchMode =
-        mode == .torch ? .on : .off
-
-      do {
-        try torchDevice.lockForConfiguration()
-        defer { torchDevice.unlockForConfiguration() }
-
-        if torchDevice.torchMode != desiredMode {
-          guard torchDevice.isTorchModeSupported(desiredMode),
-            desiredMode == .off || torchDevice.isTorchAvailable
-          else {
-            completion(
-              FlutterError(
-                code: "setFlashModeFailed",
-                message: "Rear torch currently unavailable",
-                details: nil))
-            return
-          }
-
-          torchDevice.torchMode = desiredMode
-        }
-
-        flashMode = mode
-        completion(nil)
-      } catch {
-        completion(
-          FlutterError(
-            code: "setFlashModeFailed",
-            message: error.localizedDescription,
-            details: nil))
-      }
+      flashMode = mode
+      completion(nil)
       return
     }
     switch mode {
@@ -1478,23 +1445,9 @@ final class DefaultCamera: NSObject, Camera {
 
   func close() {
     
-    // SavesYourLife: Switch off rear torch before closing camera.
-    if let torchDevice = AVCaptureDevice.default(
-      .builtInWideAngleCamera,
-      for: .video,
-      position: .back
-    ), torchDevice.hasTorch {
-      do {
-        try torchDevice.lockForConfiguration()
-        defer { torchDevice.unlockForConfiguration() }
-
-        if torchDevice.torchMode != .off &&
-          torchDevice.isTorchModeSupported(.off) {
-          torchDevice.torchMode = .off
-        }
-      } catch {
-        NSLog("SavesYourLife: Torch shutdown failed: \(error)")
-      }
+       // SavesYourLife: Safely switch off rear torch before closing camera.
+    if let errorMessage = SYLTorchHelper.setRearTorchEnabled(false) {
+      NSLog("SavesYourLife: Torch shutdown failed: \(errorMessage)")
     }
     stop()
     for input in videoCaptureSession.inputs {
