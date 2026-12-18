@@ -1010,6 +1010,54 @@ final class DefaultCamera: NSObject, Camera {
     _ mode: FCPPlatformFlashMode,
     withCompletion completion: @escaping (FlutterError?) -> Void
   ) {
+    // SavesYourLife: Independent rear torch control.
+    if !captureDevice.hasTorch && (mode == .torch || mode == .off) {
+      guard let torchDevice = AVCaptureDevice.default(
+        .builtInWideAngleCamera,
+        for: .video,
+        position: .back
+      ), torchDevice.hasTorch else {
+        completion(
+          FlutterError(
+            code: "setFlashModeFailed",
+            message: "Rear torch device not found",
+            details: nil))
+        return
+      }
+
+      let desiredMode: AVCaptureDevice.TorchMode =
+        mode == .torch ? .on : .off
+
+      do {
+        try torchDevice.lockForConfiguration()
+        defer { torchDevice.unlockForConfiguration() }
+
+        if torchDevice.torchMode != desiredMode {
+          guard torchDevice.isTorchModeSupported(desiredMode),
+            desiredMode == .off || torchDevice.isTorchAvailable
+          else {
+            completion(
+              FlutterError(
+                code: "setFlashModeFailed",
+                message: "Rear torch currently unavailable",
+                details: nil))
+            return
+          }
+
+          torchDevice.torchMode = desiredMode
+        }
+
+        flashMode = mode
+        completion(nil)
+      } catch {
+        completion(
+          FlutterError(
+            code: "setFlashModeFailed",
+            message: error.localizedDescription,
+            details: nil))
+      }
+      return
+    }
     switch mode {
     case .torch:
       guard captureDevice.hasTorch else {
@@ -1429,6 +1477,25 @@ final class DefaultCamera: NSObject, Camera {
   }
 
   func close() {
+    
+    // SavesYourLife: Switch off rear torch before closing camera.
+    if let torchDevice = AVCaptureDevice.default(
+      .builtInWideAngleCamera,
+      for: .video,
+      position: .back
+    ), torchDevice.hasTorch {
+      do {
+        try torchDevice.lockForConfiguration()
+        defer { torchDevice.unlockForConfiguration() }
+
+        if torchDevice.torchMode != .off &&
+          torchDevice.isTorchModeSupported(.off) {
+          torchDevice.torchMode = .off
+        }
+      } catch {
+        NSLog("SavesYourLife: Torch shutdown failed: \(error)")
+      }
+    }
     stop()
     for input in videoCaptureSession.inputs {
       videoCaptureSession.removeInput(input)
