@@ -650,10 +650,11 @@ final class DefaultCamera: NSObject, Camera {
       self.audioWriterInput = newAudioWriterInput
     }
 
+        // SavesYourLife: Safely restore rear torch for video recording.
     if flashMode == .torch {
-      try? captureDevice.lockForConfiguration()
-      captureDevice.torchMode = .on
-      captureDevice.unlockForConfiguration()
+      if let errorMessage = SYLTorchHelper.setRearTorchEnabled(true) {
+        NSLog("SavesYourLife: Torch restore failed: \(errorMessage)")
+      }
     }
 
     mediaSettingsAVWrapper.addInput(videoWriterInput, to: videoWriter)
@@ -1044,10 +1045,14 @@ final class DefaultCamera: NSObject, Camera {
             details: nil))
         return
       }
-      if captureDevice.torchMode != .on {
-        try? captureDevice.lockForConfiguration()
-        captureDevice.torchMode = .on
-        captureDevice.unlockForConfiguration()
+          // SavesYourLife: Safely enable rear torch.
+      if let errorMessage = SYLTorchHelper.setRearTorchEnabled(true) {
+        completion(
+          FlutterError(
+            code: "setFlashModeFailed",
+            message: errorMessage,
+            details: nil))
+        return
       }
     case .off, .auto, .always:
       guard captureDevice.hasFlash else {
@@ -1068,10 +1073,14 @@ final class DefaultCamera: NSObject, Camera {
             details: nil))
         return
       }
-      if captureDevice.torchMode != .off {
-        try? captureDevice.lockForConfiguration()
-        captureDevice.torchMode = .off
-        captureDevice.unlockForConfiguration()
+           // SavesYourLife: Safely disable rear torch.
+      if let errorMessage = SYLTorchHelper.setRearTorchEnabled(false) {
+        completion(
+          FlutterError(
+            code: "setFlashModeFailed",
+            message: errorMessage,
+            details: nil))
+        return
       }
     @unknown default:
       assertionFailure("Unknown flash mode")
