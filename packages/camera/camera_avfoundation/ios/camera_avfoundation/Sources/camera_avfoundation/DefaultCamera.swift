@@ -650,8 +650,8 @@ final class DefaultCamera: NSObject, Camera {
       self.audioWriterInput = newAudioWriterInput
     }
 
-        // SavesYourLife: Safely restore rear torch for video recording.
-    if flashMode == .torch {
+        // SavesYourLife: Restore torch only for rear camera recording.
+    if flashMode == .torch && captureDevice.hasTorch {
       if let errorMessage = SYLTorchHelper.setRearTorchEnabled(true) {
         NSLog("SavesYourLife: Torch restore failed: \(errorMessage)")
       }
