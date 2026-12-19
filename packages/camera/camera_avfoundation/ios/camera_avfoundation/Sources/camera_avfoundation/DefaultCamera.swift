@@ -5,6 +5,7 @@
 import AVFoundation
 import CoreMotion
 import Flutter
+import os.log
 
 // Import Objective-C part of the implementation when SwiftPM is used.
 #if canImport(camera_avfoundation_objc)
@@ -700,17 +701,28 @@ final class DefaultCamera: NSObject, Camera {
     }
 
     isRecording = false
-
-    // SavesYourLife: Video frame diagnostics
-    NSLog(
-      "SavesYourLife FRAME DIAGNOSTICS: " +
+    
+    // SavesYourLife: Video frame diagnostics V2
+    let diagnosticMessage =
+      "SavesYourLife FRAME DIAGNOSTICS V2: " +
       "received=\(videoFramesReceived), " +
       "sessionBlocked=\(videoFramesSessionBlocked), " +
       "notReady=\(videoFramesNotReady), " +
       "timeRejected=\(videoFramesTimeRejected), " +
       "written=\(videoFramesWritten), " +
-      "writeFailed=\(videoFramesWriteFailed)"
-    )
+      "writeFailed=\(videoFramesWriteFailed), " +
+      "writerStatus=\(String(describing: videoWriter?.status)), " +
+      "writerError=\(videoWriter?.error?.localizedDescription ?? "none"), " +
+      "videoSessionRunning=\(videoCaptureSession.isRunning), " +
+      "audioSessionRunning=\(audioCaptureSession.isRunning)"
+
+    os_log(
+      "%{public}@",
+      log: OSLog(
+        subsystem: "com.savesyourlife.camera",
+        category: "FrameDiagnostics"),
+      type: .error,
+      diagnosticMessage)
 
     // When `isRecording` is true `startWriting` was already called so `videoWriter.status`
     // is always either `.writing` or `.failed` and `finishWriting` does not throw exceptions so
