@@ -112,7 +112,13 @@ final class DefaultCamera: NSObject, Camera {
   private var outputForOffsetAdjusting: AVCaptureOutput?
   /// Time of the last appended video sample.
   private var lastAppendedVideoSampleTime = CMTime.invalid
-
+    // SavesYourLife: Video frame diagnostics
+  private var videoFramesReceived = 0
+  private var videoFramesSessionBlocked = 0
+  private var videoFramesNotReady = 0
+  private var videoFramesTimeRejected = 0
+  private var videoFramesWritten = 0
+  private var videoFramesWriteFailed = 0
   /// True when images from the camera are being streamed.
   private(set) var isStreamingImages = false
 
@@ -570,6 +576,15 @@ final class DefaultCamera: NSObject, Camera {
           details: videoWriter?.error?.localizedDescription))
       return
     }
+    
+    // SavesYourLife: Reset video frame diagnostics
+    videoFramesReceived = 0
+    videoFramesSessionBlocked = 0
+    videoFramesNotReady = 0
+    videoFramesTimeRejected = 0
+    videoFramesWritten = 0
+    videoFramesWriteFailed = 0
+    
     isFirstVideoSample = true
     isRecording = true
     isRecordingPaused = false
@@ -685,6 +700,17 @@ final class DefaultCamera: NSObject, Camera {
     }
 
     isRecording = false
+
+    // SavesYourLife: Video frame diagnostics
+    NSLog(
+      "SavesYourLife FRAME DIAGNOSTICS: " +
+      "received=\(videoFramesReceived), " +
+      "sessionBlocked=\(videoFramesSessionBlocked), " +
+      "notReady=\(videoFramesNotReady), " +
+      "timeRejected=\(videoFramesTimeRejected), " +
+      "written=\(videoFramesWritten), " +
+      "writeFailed=\(videoFramesWriteFailed)"
+    )
 
     // When `isRecording` is true `startWriting` was already called so `videoWriter.status`
     // is always either `.writing` or `.failed` and `finishWriting` does not throw exceptions so
@@ -1239,6 +1265,10 @@ final class DefaultCamera: NSObject, Camera {
     from connection: AVCaptureConnection
   ) {
     if output == captureVideoOutput.avOutput {
+      // SavesYourLife: Count received video frames
+      if isRecording {
+        videoFramesReceived += 1
+      }
       if let newBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
 
         pixelBufferSynchronizationQueue.sync {
@@ -1255,7 +1285,16 @@ final class DefaultCamera: NSObject, Camera {
     }
 
     handleSampleBufferStreaming(sampleBuffer)
-
+    
+    // SavesYourLife: Count session-blocked video frames
+    if isRecording && output == captureVideoOutput.avOutput {
+      if isRecordingPaused || !videoCaptureSession.isRunning
+        || !audioCaptureSession.isRunning
+      {
+        videoFramesSessionBlocked += 1
+      }
+    }
+    
     if isRecording && !isRecordingPaused && videoCaptureSession.isRunning
       && audioCaptureSession.isRunning
     {
@@ -1268,6 +1307,7 @@ final class DefaultCamera: NSObject, Camera {
       // https://github.com/flutter/flutter/issues/132073
       if output == captureVideoOutput.avOutput {
         if !(videoWriterInput?.isReadyForMoreMediaData ?? false) {
+          videoFramesNotReady += 1
           return
         }
       } else {
@@ -1315,9 +1355,16 @@ final class DefaultCamera: NSObject, Camera {
       if output == captureVideoOutput.avOutput {
         let nextBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
         let nextSampleTime = CMTimeSubtract(sampleTime, recordingTimeOffset)
+        
         if nextSampleTime > lastAppendedVideoSampleTime {
-          let _ = videoAdaptor?.append(nextBuffer!, withPresentationTime: nextSampleTime)
+          if videoAdaptor?.append(nextBuffer!, withPresentationTime: nextSampleTime) == true {
+            videoFramesWritten += 1
+          } else {
+            videoFramesWriteFailed += 1
+          }
           lastAppendedVideoSampleTime = nextSampleTime
+        } else {
+          videoFramesTimeRejected += 1
         }
       } else {
         if recordingTimeOffset.value != 0 {
