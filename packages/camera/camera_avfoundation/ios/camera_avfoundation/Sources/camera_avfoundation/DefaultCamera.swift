@@ -5,7 +5,6 @@
 import AVFoundation
 import CoreMotion
 import Flutter
-import os.log
 
 // Import Objective-C part of the implementation when SwiftPM is used.
 #if canImport(camera_avfoundation_objc)
@@ -113,13 +112,6 @@ final class DefaultCamera: NSObject, Camera {
   private var outputForOffsetAdjusting: AVCaptureOutput?
   /// Time of the last appended video sample.
   private var lastAppendedVideoSampleTime = CMTime.invalid
-    // SavesYourLife: Video frame diagnostics
-  private var videoFramesReceived = 0
-  private var videoFramesSessionBlocked = 0
-  private var videoFramesNotReady = 0
-  private var videoFramesTimeRejected = 0
-  private var videoFramesWritten = 0
-  private var videoFramesWriteFailed = 0
   /// True when images from the camera are being streamed.
   private(set) var isStreamingImages = false
 
@@ -272,20 +264,12 @@ final class DefaultCamera: NSObject, Camera {
     }
   }
 
-   @objc private func captureSessionWasInterrupted(notification: NSNotification) {
-    isRecordingDisconnected = true
+ @objc private func captureSessionWasInterrupted(notification: NSNotification) {
+  isRecordingDisconnected = true
+}
 
-    let sessionType = notification.object as? AVCaptureSession
-    let reason = notification.userInfo?[AVCaptureSessionInterruptionReasonKey]
-
-    NSLog("[SavesYourLife] Interruption started: session=\(String(describing: sessionType)), reason=\(String(describing: reason))")
-  }
-
-  @objc private func captureSessionInterruptionEnded(notification: NSNotification) {
-    let sessionType = notification.object as? AVCaptureSession
-
-    NSLog("[SavesYourLife] Interruption ended: session=\(String(describing: sessionType))")
-  }
+@objc private func captureSessionInterruptionEnded(notification: NSNotification) {
+}
   
   @objc private func captureSessionRuntimeError(notification: NSNotification) {
     reportErrorMessage(
@@ -578,14 +562,6 @@ final class DefaultCamera: NSObject, Camera {
       return
     }
     
-    // SavesYourLife: Reset video frame diagnostics
-    videoFramesReceived = 0
-    videoFramesSessionBlocked = 0
-    videoFramesNotReady = 0
-    videoFramesTimeRejected = 0
-    videoFramesWritten = 0
-    videoFramesWriteFailed = 0
-    
     isFirstVideoSample = true
     isRecording = true
     isRecordingPaused = false
@@ -702,28 +678,6 @@ final class DefaultCamera: NSObject, Camera {
 
     isRecording = false
     
-    // SavesYourLife: Video frame diagnostics V2
-    let diagnosticMessage =
-      "SavesYourLife FRAME DIAGNOSTICS V2: " +
-      "received=\(videoFramesReceived), " +
-      "sessionBlocked=\(videoFramesSessionBlocked), " +
-      "notReady=\(videoFramesNotReady), " +
-      "timeRejected=\(videoFramesTimeRejected), " +
-      "written=\(videoFramesWritten), " +
-      "writeFailed=\(videoFramesWriteFailed), " +
-      "writerStatus=\(String(describing: videoWriter?.status)), " +
-      "writerError=\(videoWriter?.error?.localizedDescription ?? "none"), " +
-      "videoSessionRunning=\(videoCaptureSession.isRunning), " +
-      "audioSessionRunning=\(audioCaptureSession.isRunning)"
-
-    os_log(
-      "%{public}@",
-      log: OSLog(
-        subsystem: "com.savesyourlife.camera",
-        category: "FrameDiagnostics"),
-      type: .error,
-      diagnosticMessage)
-
     // When `isRecording` is true `startWriting` was already called so `videoWriter.status`
     // is always either `.writing` or `.failed` and `finishWriting` does not throw exceptions so
     // there is no need to check `videoWriter.status`
@@ -1277,10 +1231,7 @@ final class DefaultCamera: NSObject, Camera {
     from connection: AVCaptureConnection
   ) {
     if output == captureVideoOutput.avOutput {
-      // SavesYourLife: Count received video frames
-      if isRecording {
-        videoFramesReceived += 1
-      }
+     
       if let newBuffer = CMSampleBufferGetImageBuffer(sampleBuffer) {
 
         pixelBufferSynchronizationQueue.sync {
@@ -1298,15 +1249,6 @@ final class DefaultCamera: NSObject, Camera {
 
     handleSampleBufferStreaming(sampleBuffer)
     
-    // SavesYourLife: Count session-blocked video frames
-    if isRecording && output == captureVideoOutput.avOutput {
-      if isRecordingPaused || !videoCaptureSession.isRunning
-        || !audioCaptureSession.isRunning
-      {
-        videoFramesSessionBlocked += 1
-      }
-    }
-    
     if isRecording && !isRecordingPaused && videoCaptureSession.isRunning
       && audioCaptureSession.isRunning
     {
@@ -1319,7 +1261,6 @@ final class DefaultCamera: NSObject, Camera {
       // https://github.com/flutter/flutter/issues/132073
       if output == captureVideoOutput.avOutput {
         if !(videoWriterInput?.isReadyForMoreMediaData ?? false) {
-          videoFramesNotReady += 1
           return
         }
       } else {
@@ -1368,16 +1309,10 @@ final class DefaultCamera: NSObject, Camera {
         let nextBuffer = CMSampleBufferGetImageBuffer(sampleBuffer)
         let nextSampleTime = CMTimeSubtract(sampleTime, recordingTimeOffset)
         
-        if nextSampleTime > lastAppendedVideoSampleTime {
-          if videoAdaptor?.append(nextBuffer!, withPresentationTime: nextSampleTime) == true {
-            videoFramesWritten += 1
-          } else {
-            videoFramesWriteFailed += 1
-          }
-          lastAppendedVideoSampleTime = nextSampleTime
-        } else {
-          videoFramesTimeRejected += 1
-        }
+     if nextSampleTime > lastAppendedVideoSampleTime {
+  videoAdaptor?.append(nextBuffer!, withPresentationTime: nextSampleTime)
+  lastAppendedVideoSampleTime = nextSampleTime
+}
       } else {
         if recordingTimeOffset.value != 0 {
           if let adjustedSampleBuffer = copySampleBufferWithAdjustedTime(
